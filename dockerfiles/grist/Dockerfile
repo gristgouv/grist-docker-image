@@ -19,9 +19,8 @@ ARG GRIST_VERSION
 # Clone grist from GRIST_VERSION tag
 WORKDIR /grist-core
 COPY patches /patches
-RUN \
-  git clone --depth 1 -b $GRIST_VERSION https://github.com/gristlabs/grist-core.git . && \
-  git apply /patches/*
+RUN git clone --depth 1 -b $GRIST_VERSION https://github.com/gristlabs/grist-core.git . && \
+  { if stat -t /patches/*.patch &> /dev/null; then git apply /patches/*.patch; fi }
 
 ################################################################################
 ## Javascript build stage
