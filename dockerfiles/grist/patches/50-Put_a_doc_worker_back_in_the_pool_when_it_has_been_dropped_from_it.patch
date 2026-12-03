@@ -1,51 +1,5 @@
-From bca07f77c449d43c9d3d5b0617b0814ee2ce0bec Mon Sep 17 00:00:00 2001
-From: Ryan Lahfa <ryan.lahfa.ext@numerique.gouv.fr>
-Date: Fri, 20 Nov 2026 10:45:00 +0100
-Subject: [PATCH 1/2] Stop reporting worker load before withdrawing the worker
-
----
- app/server/lib/FlexServer.ts | 6 +++---
- 1 file changed, 3 insertions(+), 3 deletions(-)
-
-diff --git a/app/server/lib/FlexServer.ts b/app/server/lib/FlexServer.ts
-index 44c6ebc0c5..e6124e8966 100644
---- a/app/server/lib/FlexServer.ts
-+++ b/app/server/lib/FlexServer.ts
-@@ -2547,9 +2547,6 @@ export class FlexServer implements GristServer {
- 
-   private async _removeSelfAsWorker(workers: IDocWorkerMap, docWorkerId: string) {
-     this._healthy = false;
--    // Deregistering matters more than a last report, so a failed one must not stop it.
--    await this._docWorkerLoadTracker?.stopAndFinish().catch(
--      err => log.warn(`DocWorker ${docWorkerId} could not finish reporting itself: ${err}`));
-     await workers.removeWorker(docWorkerId);
-     if (process.env.GRIST_ROUTER_URL) {
-       await axios.get(process.env.GRIST_ROUTER_URL,
-@@ -2576,6 +2573,9 @@ export class FlexServer implements GristServer {
- 
-     const workers = this._docWorkerMap;
- 
-+    await this._docWorkerLoadTracker?.stopAndFinish().catch(
-+      err => log.warn(`DocWorker ${this.worker.id} could not finish reporting itself: ${err}`));
-+
-     // Pick up the pace on saving documents.
-     this._storageManager.prepareToCloseStorage();
- 
-
-From d87e82ed94d7e5636277199e3cddc8e4dbdd5617 Mon Sep 17 00:00:00 2001
-From: Ryan Lahfa <ryan.lahfa.ext@numerique.gouv.fr>
-Date: Fri, 20 Nov 2026 10:46:52 +0100
-Subject: [PATCH 2/2] Put a doc worker back in the pool when it has been
- dropped from it
-
----
- app/server/lib/DocWorkerLoadTracker.ts  | 11 +++++++
- test/gen-server/lib/DocWorkerMap.ts     | 14 +++++++++
- test/server/lib/DocWorkerLoadTracker.ts | 38 +++++++++++++++++++++++++
- 3 files changed, 63 insertions(+)
-
 diff --git a/app/server/lib/DocWorkerLoadTracker.ts b/app/server/lib/DocWorkerLoadTracker.ts
-index 5a2fb97f2d..de74440ab9 100644
+index 5a2fb97f2..de74440ab 100644
 --- a/app/server/lib/DocWorkerLoadTracker.ts
 +++ b/app/server/lib/DocWorkerLoadTracker.ts
 @@ -193,6 +193,8 @@ export class DocWorkerLoadTracker {
@@ -71,11 +25,35 @@ index 5a2fb97f2d..de74440ab9 100644
 +    await this._docWorkerMap.setWorkerAvailability(this._docWorkerInfo.id, true);
 +  }
  }
+diff --git a/app/server/lib/FlexServer.ts b/app/server/lib/FlexServer.ts
+index 81e4a922a..ae33336db 100644
+--- a/app/server/lib/FlexServer.ts
++++ b/app/server/lib/FlexServer.ts
+@@ -2548,9 +2548,6 @@ export class FlexServer implements GristServer {
+ 
+   private async _removeSelfAsWorker(workers: IDocWorkerMap, worker: DocWorkerInfo) {
+     this._healthy = false;
+-    // Deregistering matters more than a last report, so a failed one must not stop it.
+-    await this._docWorkerLoadTracker?.stopAndFinish().catch(
+-      err => log.warn(`DocWorker ${worker.id} could not finish reporting itself: ${err}`));
+     // A process that has since taken this id keeps its registration.
+     await workers.removeWorker(worker.id, worker.incarnation);
+     if (process.env.GRIST_ROUTER_URL) {
+@@ -2578,6 +2575,9 @@ export class FlexServer implements GristServer {
+ 
+     const workers = this._docWorkerMap;
+ 
++    await this._docWorkerLoadTracker?.stopAndFinish().catch(
++      err => log.warn(`DocWorker ${this.worker.id} could not finish reporting itself: ${err}`));
++
+     // Pick up the pace on saving documents.
+     this._storageManager.prepareToCloseStorage();
+ 
 diff --git a/test/gen-server/lib/DocWorkerMap.ts b/test/gen-server/lib/DocWorkerMap.ts
-index f39eba9095..fa54c50d0c 100644
+index ab9e83dbf..d63b00987 100644
 --- a/test/gen-server/lib/DocWorkerMap.ts
 +++ b/test/gen-server/lib/DocWorkerMap.ts
-@@ -841,6 +841,20 @@ describe("DocWorkerMap", function() {
+@@ -860,6 +860,20 @@ describe("DocWorkerMap", function() {
        assert.isFalse((await workers.getRegisteredWorkers())[0].alive);
      });
  
@@ -97,7 +75,7 @@ index f39eba9095..fa54c50d0c 100644
        await workers.addWorker({ ...workerA, group: "chosen" });
        await workers.setWorkerAvailability(workerA.id, true);
 diff --git a/test/server/lib/DocWorkerLoadTracker.ts b/test/server/lib/DocWorkerLoadTracker.ts
-index 6d87215bf6..c955d26eec 100644
+index 6d87215bf..bbecb3c74 100644
 --- a/test/server/lib/DocWorkerLoadTracker.ts
 +++ b/test/server/lib/DocWorkerLoadTracker.ts
 @@ -134,11 +134,17 @@ describe("DocWorkerLoadTracker", function() {
@@ -145,7 +123,7 @@ index 6d87215bf6..c955d26eec 100644
 +    it("should put a worker back even when it cannot measure its load", async function() {
 +      isWorkerRegisteredStub.resolves(false);
 +      const error = new Error("an error");
-+      getLoadStub.rejects(error);
++      readLoadStub.rejects(error);
 +
 +      await triggerTimer();
 +
@@ -156,4 +134,3 @@ index 6d87215bf6..c955d26eec 100644
 +    });
    });
  });
-
