@@ -13,9 +13,14 @@ permissions:
 jobs:
   docker-build-generic:
     uses: ./.github/workflows/docker-build-template.yaml
+    strategy:
+      matrix:
+        # The sentry variant embeds the server-side Sentry instrumentation, its tags are suffixed with "-sentry"
+        sentry: [false, true]
     with:
-      docker_tag: ${{ github.ref_name }}
+      docker_tag: ${{ github.ref_name }}${{ matrix.sentry && '-sentry' || '' }}
       target: generic
+      with_sentry: ${{ matrix.sentry }}
       push_docker_hub: true
     secrets:
       docker_hub_token: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -26,9 +31,11 @@ jobs:
     strategy:
       matrix:
         build_env: [DINUM, ANCT]
+        sentry: [false, true]
     with:
-      docker_tag: ${{ github.ref_name }}-${{ matrix.build_env }}
+      docker_tag: ${{ github.ref_name }}-${{ matrix.build_env }}${{ matrix.sentry && '-sentry' || '' }}
       build_env: ${{ matrix.build_env }}
+      with_sentry: ${{ matrix.sentry }}
 
   docker-build-gvisor:
     uses: ./.github/workflows/docker-build-template.yaml
