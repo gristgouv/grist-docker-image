@@ -12,18 +12,26 @@ permissions:
 
 jobs:
   docker-build-generic:
+    name: generic (${{ matrix.sentry && 'with sentry' || 'without sentry' }})
     uses: ./.github/workflows/docker-build-template.yaml
+    strategy:
+      matrix:
+        # The sentry variant embeds the server-side Sentry instrumentation, its tags are suffixed with "-sentry"
+        sentry: [false, true]
     with:
-      docker_tag: branch-${{ github.ref_name }}
+      docker_tag: branch-${{ github.ref_name }}${{ matrix.sentry && '-sentry' || '' }}
       target: generic
+      with_sentry: ${{ matrix.sentry }}
 
   docker-build-custom:
+    name: ${{ matrix.build_env }} (${{ matrix.sentry && 'with sentry' || 'without sentry' }})
     uses: ./.github/workflows/docker-build-template.yaml
     needs: docker-build-generic
     strategy:
       matrix:
         build_env: [DINUM, ANCT]
+        sentry: [false, true]
     with:
-      docker_tag: branch-${{ github.ref_name }}-${{ matrix.build_env }}
+      docker_tag: branch-${{ github.ref_name }}-${{ matrix.build_env }}${{ matrix.sentry && '-sentry' || '' }}
       build_env: ${{ matrix.build_env }}
-
+      with_sentry: ${{ matrix.sentry }}
