@@ -18,8 +18,11 @@ ARG GRIST_VERSION
 
 # Clone grist from GRIST_VERSION tag
 WORKDIR /grist-core
+RUN git clone --depth 1 -b $GRIST_VERSION https://github.com/gristlabs/grist-core.git .
+
+# Apply patches
 COPY patches /patches
-RUN git clone --depth 1 -b $GRIST_VERSION https://github.com/gristlabs/grist-core.git . && \
+RUN \
   { if stat -t /patches/*.patch &> /dev/null; then git apply /patches/*.patch; fi }
 
 ################################################################################
@@ -59,6 +62,10 @@ RUN \
  mkdir /node_modules && \
  cd /grist/ext && \
  { if [ -e package.json ] ; then yarn install --frozen-lockfile --modules-folder=/node_modules --verbose --network-timeout 600000 ; fi }
+
+# Install sentry server side, needed by 70-add-sentry-server-instrumentation.patch
+RUN \
+  cd /grist && yarn add @sentry/node@10.78.0 --modules-folder=/node_modules --network-timeout 600000
 
 # Build node code.
 COPY --from=sources /grist-core/tsconfig.json /grist
@@ -108,6 +115,9 @@ FROM docker.io/gristlabs/gvisor-unprivileged:buster AS sandbox
 
 # Now, start preparing final image.
 FROM alpine:${ALPINE_VERSION} AS generic
+
+# Docker image tag, used to identify the build in Sentry (passed as a build-arg by CI).
+ARG GRIST_TAG
 
 # Install curl for docker healthchecks, libexpat1 and (libsqlite3-0 maybe we need to put it back) for python3
 # library binary dependencies, and procps for managing gvisor processes.
@@ -202,6 +212,9 @@ ENV \
   GVISOR_FLAGS="-unprivileged -ignore-cgroups" \
   GRIST_SANDBOX_FLAVOR=gvisor \
   NODE_OPTIONS="--no-deprecation --disable-proto=delete" \
+  SENTRY_DSN= \
+  GRIST_TAG=$GRIST_TAG \
+  APP_HOME_URL= \
   NODE_ENV=production \
   TYPEORM_DATABASE=/persist/home.sqlite3
 

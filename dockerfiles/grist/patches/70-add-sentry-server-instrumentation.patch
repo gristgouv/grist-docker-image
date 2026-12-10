@@ -1,0 +1,57 @@
+diff --git a/app/gen-server/ApiServer.ts b/app/gen-server/ApiServer.ts
+index 734c5cfc3..80e0cc180 100644
+--- a/app/gen-server/ApiServer.ts
++++ b/app/gen-server/ApiServer.ts
+@@ -40,6 +40,7 @@ import { Request } from "express";
+ import * as express from "express";
+ import pick from "lodash/pick";
+ import * as moment from "moment";
++import * as Sentry from "@sentry/node";
+ import * as t from "ts-interface-checker";
+ 
+ const ALLOW_DEPRECATED_BARE_ORG_DELETE = appSettings.section("api").flag("allowBareOrgDelete").readBool({
+@@ -589,6 +590,15 @@ export class ApiServer {
+     // GET /api/session/access/active
+     // Returns active user and active org (if any)
+     this._app.get("/api/session/access/active", expressWrap(async (req, res) => {
++      // [grist-gouv] Test hook: deliberately report a (fake) error to Sentry in order
++      // to validate the server-side instrumentation. Trigger it by requesting
++      // /api/session/access/active?sentry_error=true. Remove once tested.
++      if (req.query.sentry_error === "true") {
++        Sentry.withScope((scope) => {
++          scope.setTag("test", "session_access_active");
++          Sentry.captureException(new Error("Test error from /api/session/access/active"));
++        });
++      }
+       const fullUser = await this._getFullUser(req, { includePrefs: true });
+       const domain = getOrgFromRequest(req);
+       const org = domain ? (await this._withPrivilegedViewForUser(
+diff --git a/stubs/app/server/instruments.ts b/stubs/app/server/instruments.ts
+new file mode 100644
+index 000000000..44954e7cb
+--- /dev/null
++++ b/stubs/app/server/instruments.ts
+@@ -0,0 +1,9 @@
++import * as Sentry from "@sentry/node";
++
++// Ensure to call this before importing any other modules!
++Sentry.init({
++  dsn: process.env.SENTRY_DSN,
++  environment: process.env.APP_HOME_URL,
++  release: process.env.GRIST_TAG,
++  debug: false,
++});
+diff --git a/stubs/app/server/server.ts b/stubs/app/server/server.ts
+index 92ea11458..428625e2e 100644
+--- a/stubs/app/server/server.ts
++++ b/stubs/app/server/server.ts
+@@ -4,6 +4,9 @@
+  * By default, starts up on port 8484.
+  */
+ 
++// Initialize Sentry before importing any other module (see instruments.ts).
++import "./instruments";
++
+ import "app/server/lib/lockdown";
+ 
+ import { normalizeEmail } from "app/common/emails";
