@@ -13,6 +13,10 @@ on:
       build_env:
         description: Env to build custom image for (ANCT or DINUM)
         type: string
+      with_sentry:
+        description: Build the sentry variant of the image (server-side Sentry instrumentation)
+        type: boolean
+        default: false
       target:
         description: Docker stage to target for the build
         type: string
@@ -91,6 +95,7 @@ jobs:
             ${{ inputs.grist_version != null && format('GRIST_VERSION={0}', inputs.grist_version) || null }}
             ${{ format('GRIST_TAG={0}', github.ref_name) || null }}
             ${{ inputs.build_env != null && format('BUILD_ENV={0}', inputs.build_env) || null }}
+            ${{ inputs.with_sentry && 'WITH_SENTRY=true' || null }}
           # use cache from current branch, as it's most likely the closest, but also main branch for the first branch build
           cache-from: |
             ${{ inputs.push && format('type=registry,ref={0}/{1}:cache-{2},mode=max', env.REGISTRY, env.IMAGE_NAME, github.ref_name) || null }}

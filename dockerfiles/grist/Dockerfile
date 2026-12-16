@@ -1,5 +1,7 @@
 ARG GRIST_VERSION=v1.7.23
 ARG ALPINE_VERSION=3.24
+# Build the sentry variant of the image (server-side Sentry instrumentation).
+ARG WITH_SENTRY=false
 
 ################################################################################
 ## The Grist source can be extended. This is a stub that can be overridden
@@ -18,9 +20,18 @@ ARG GRIST_VERSION
 
 # Clone grist from GRIST_VERSION tag
 WORKDIR /grist-core
+RUN git clone --depth 1 -b $GRIST_VERSION https://github.com/gristlabs/grist-core.git .
+
+# Apply patches
 COPY patches /patches
-RUN git clone --depth 1 -b $GRIST_VERSION https://github.com/gristlabs/grist-core.git . && \
+RUN \
   { if stat -t /patches/*.patch &> /dev/null; then git apply /patches/*.patch; fi }
+
+# Optional patches, only applied to the "sentry" image variant (WITH_SENTRY=true).
+ARG WITH_SENTRY=false
+COPY patches-sentry /patches-sentry
+RUN \
+  if [ "$WITH_SENTRY" = "true" ]; then git apply /patches-sentry/*.patch; fi
 
 ################################################################################
 ## Javascript build stage
@@ -59,6 +70,13 @@ RUN \
  mkdir /node_modules && \
  cd /grist/ext && \
  { if [ -e package.json ] ; then yarn install --frozen-lockfile --modules-folder=/node_modules --verbose --network-timeout 600000 ; fi }
+
+# Install sentry server side, needed by patches-sentry/ (sentry image variant only).
+ARG WITH_SENTRY=false
+RUN \
+  if [ "$WITH_SENTRY" = "true" ]; then \
+    cd /grist && yarn add @sentry/node@10.78.0 --modules-folder=/node_modules --network-timeout 600000; \
+  fi
 
 # Build node code.
 COPY --from=sources /grist-core/tsconfig.json /grist
@@ -107,7 +125,7 @@ FROM docker.io/gristlabs/gvisor-unprivileged:buster AS sandbox
 ################################################################################
 
 # Now, start preparing final image.
-FROM alpine:${ALPINE_VERSION} AS generic
+FROM alpine:${ALPINE_VERSION} AS generic-base
 
 # Install curl for docker healthchecks, libexpat1 and (libsqlite3-0 maybe we need to put it back) for python3
 # library binary dependencies, and procps for managing gvisor processes.
@@ -209,6 +227,21 @@ EXPOSE 8484
 
 ENTRYPOINT ["./sandbox/docker_entrypoint.sh"]
 CMD ["node", "./sandbox/supervisor.mjs"]
+
+################################################################################
+## Image variant stages: "generic" resolves to one of these depending on WITH_SENTRY
+################################################################################
+
+FROM generic-base AS generic-sentry-false
+
+FROM generic-base AS generic-sentry-true
+# Git ref of the build, used as Sentry release (passed as a build-arg by CI).
+# Sentry is only initialized when SENTRY_DSN, APP_HOME_URL and GRIST_TAG are all set,
+# SENTRY_DSN and APP_HOME_URL being provided at runtime.
+ARG GRIST_TAG
+ENV GRIST_TAG=$GRIST_TAG
+
+FROM generic-sentry-${WITH_SENTRY} AS generic
 
 FROM generic
 
